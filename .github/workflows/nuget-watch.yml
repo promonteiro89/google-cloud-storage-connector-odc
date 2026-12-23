@@ -1,17 +1,19 @@
 name: NuGet update watch
 
-# Opens (or refreshes) a single GitHub issue when any Google.* NuGet package the
-# connector references has a newer stable release, so the SDK never silently ages.
+# Opens (or refreshes) a GitHub issue when a NuGet package the connector references
+# has a newer stable release, so the SDKs never silently age. One issue per group:
 #
-# Every Google.* <PackageReference> in the csproj is checked. That deliberately
-# includes the transitive dependencies we pin explicitly (Google.Apis.Storage.v1,
-# Google.Api.Gax.Rest): without those pins NuGet resolves them to
-# Google.Cloud.Storage.V1's older minimums, so they must be watched too.
+#   Google.*                       - every <PackageReference> in the csproj, including the
+#                                    transitive dependencies we pin explicitly
+#                                    (Google.Apis.Storage.v1, Google.Api.Gax.Rest): without
+#                                    those pins NuGet resolves them to
+#                                    Google.Cloud.Storage.V1's older minimums.
+#   OutSystems.ExternalLibraries.* - the ODC SDK and its FileStorage package. Kept in its own
+#                                    issue because an update can change what ODC accepts
+#                                    (runtime, limits, attributes), so it is reviewed on its own.
 #
 # Not watched on purpose:
-#   OutSystems.ExternalLibraries.SDK  - bumped deliberately when ODC's supported
-#                                       SDK/runtime changes, not on NuGet cadence.
-#   System.* / Microsoft.*            - satisfied by the SDK's own constraints.
+#   System.* / Microsoft.*         - satisfied by the SDK's own constraints.
 
 on:
   schedule:
@@ -28,59 +30,88 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Compare every Google.* PackageReference with the latest on NuGet
+      - name: Compare the watched PackageReferences with the latest on NuGet
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           CSPROJ=GoogleCloudStorage.csproj
-          OUTDATED=""
+          FAILED=$(mktemp)   # packages that could not be checked; any entry fails the run at the end
 
-          # "Name|Version" for every Google.* PackageReference in the csproj.
-          while IFS='|' read -r NAME CURRENT; do
-            [ -z "$NAME" ] && continue
-            PKG=$(echo "$NAME" | tr '[:upper:]' '[:lower:]')
-            LATEST=$(curl -sf "https://api.nuget.org/v3-flatcontainer/$PKG/index.json" \
-              | jq -r '.versions[] | select(test("-") | not)' | sort -V | tail -1) || {
-                echo "::warning::could not query NuGet for $NAME"; continue; }
-            [ -z "$LATEST" ] && { echo "::warning::no stable version found for $NAME"; continue; }
+          # outdated PREFIX: prints one Markdown bullet per outdated package whose name starts
+          # with PREFIX. Progress goes to stderr, so it shows in the log but not in the result.
+          outdated() {
+            local NAME CURRENT PKG LATEST REFS
+            # "Name|Version" for every matching PackageReference in the csproj.
+            REFS=$(sed -nE "s/.*<PackageReference Include=\"($1[^\"]*)\" Version=\"([0-9.]+)\".*/\1|\2/p" "$CSPROJ")
+            [ -z "$REFS" ] && { echo "::error::no $1* PackageReference found in $CSPROJ" >&2; echo "$1*" >> "$FAILED"; return 0; }
+            while IFS='|' read -r NAME CURRENT; do
+              PKG=$(echo "$NAME" | tr '[:upper:]' '[:lower:]')
+              LATEST=$(curl -sf --retry 3 --retry-all-errors "https://api.nuget.org/v3-flatcontainer/$PKG/index.json" \
+                | jq -r '.versions[] | select(test("-") | not)' | sort -V | tail -1) || {
+                  echo "::error::could not query NuGet for $NAME" >&2; echo "$NAME" >> "$FAILED"; continue; }
+              [ -z "$LATEST" ] && { echo "::error::no stable version found for $NAME" >&2; echo "$NAME" >> "$FAILED"; continue; }
 
-            if [ "$LATEST" = "$CURRENT" ]; then
-              echo "OK        $NAME $CURRENT"
-              continue
+              # If CURRENT sorts at or above LATEST, we're already current (or ahead).
+              if [ "$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -1)" = "$CURRENT" ]; then
+                echo "OK        $NAME $CURRENT (latest $LATEST)" >&2
+                continue
+              fi
+              echo "OUTDATED  $NAME $CURRENT -> $LATEST" >&2
+              echo "- \`$NAME\`: **$CURRENT** -> **$LATEST**"
+            done <<< "$REFS"
+          }
+
+          # upsert_issue TITLE BODY: one open issue per title; refresh its body if the set changed.
+          upsert_issue() {
+            local EXISTING
+            EXISTING=$(gh issue list --state open --search "in:title \"$1\"" --json number --jq '.[0].number // empty')
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --body "$2"
+              echo "Updated existing issue #$EXISTING"
+            else
+              gh issue create --title "$1" --body "$2"
             fi
-            # If CURRENT sorts at or above LATEST, we're already current (or ahead).
-            if [ "$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -1)" = "$CURRENT" ]; then
-              echo "OK        $NAME $CURRENT (>= published $LATEST)"
-              continue
-            fi
-            echo "OUTDATED  $NAME $CURRENT -> $LATEST"
-            OUTDATED="${OUTDATED}- \`$NAME\`: **$CURRENT** -> **$LATEST**"$'\n'
-          done < <(grep -oP '<PackageReference Include="\KGoogle[^"]*" Version="[0-9.]+' "$CSPROJ" \
-                   | sed 's/" Version="/|/')
+          }
 
-          if [ -z "$OUTDATED" ]; then
-            echo "All Google packages are up to date."
-            exit 0
-          fi
+          GOOGLE=$(outdated 'Google\.')
+          OUTSYSTEMS=$(outdated 'OutSystems\.ExternalLibraries\.')
 
-          TITLE="Update Google Cloud Storage SDK packages"
-          BODY="Newer stable releases are available for Google.* packages referenced in \`GoogleCloudStorage.csproj\`:
+          if [ -n "$GOOGLE" ]; then
+            upsert_issue "Update Google Cloud Storage SDK packages" "Newer stable releases are available for Google.* packages referenced in \`$CSPROJ\`:
 
-          $OUTDATED
+          $GOOGLE
+
           Update steps:
-          1. Bump the matching \`<PackageReference ... Version=\"...\" />\` in \`GoogleCloudStorage.csproj\`.
-          2. \`dotnet build GoogleCloudStorage.csproj -c Release\` and \`dotnet test\` - all checks must pass.
+          1. Bump the matching \`<PackageReference ... Version=\"...\" />\` in \`$CSPROJ\`.
+          2. \`dotnet build $CSPROJ -c Release\` and \`dotnet test\` - all checks must pass.
           3. Open a PR (CI runs the suite) and merge once green.
           4. Publish, zip the \`publish/\` output (excluding the \`.pdb\`, keeping \`OutSystems.ExternalLibraries.SDK.dll\`), and cut a release for the ODC Portal.
 
           Release notes: https://github.com/googleapis/google-cloud-dotnet/releases"
-
-          # One open issue at a time; refresh its body if the set changed.
-          EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            gh issue edit "$EXISTING" --body "$BODY"
-            echo "Updated existing issue #$EXISTING"
           else
-            gh issue create --title "$TITLE" --body "$BODY"
+            echo "No Google package update to report."
+          fi
+
+          if [ -n "$OUTSYSTEMS" ]; then
+            upsert_issue "Update OutSystems External Libraries SDK packages" "Newer stable releases are available for OutSystems.ExternalLibraries.* packages referenced in \`$CSPROJ\`:
+
+          $OUTSYSTEMS
+
+          Update steps:
+          1. Read what changed (package pages below and the ODC release notes): supported .NET runtime, payload and time limits, attributes, File handling.
+          2. Bump the matching \`<PackageReference ... Version=\"...\" />\` in \`$CSPROJ\`.
+          3. \`dotnet build $CSPROJ -c Release\` and \`dotnet test\` - all checks must pass.
+          4. Publish, zip the \`publish/\` output (excluding the \`.pdb\`, keeping \`OutSystems.ExternalLibraries.SDK.dll\`), and upload it to the ODC Portal: only the upload proves that ODC accepts the new SDK.
+          5. Open a PR (CI runs the suite) and merge once green.
+
+          Packages: https://www.nuget.org/packages/OutSystems.ExternalLibraries.SDK and https://www.nuget.org/packages/OutSystems.ExternalLibraries.SDK.FileStorage"
+          else
+            echo "No OutSystems package update to report."
+          fi
+
+          # Without this, an unreachable NuGet would look the same as "everything is up to date".
+          if [ -s "$FAILED" ]; then
+            echo "Could not check: $(paste -sd ' ' "$FAILED")"
+            exit 1
           fi
