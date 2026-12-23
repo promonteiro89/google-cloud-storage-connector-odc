@@ -4,7 +4,7 @@ All notable changes to the **Google Cloud Storage Connector for ODC** are docume
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.1] - Unreleased
+## [2.1.1] - 2026-12-23
 
 Dependency update: the Google Cloud SDK packages move to their latest stable releases. No action, input, output or message changed, and apps need no changes.
 
