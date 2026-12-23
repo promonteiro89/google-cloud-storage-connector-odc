@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>OutSystems.ExternalLibraries.GoogleCloudStorage_Connector</RootNamespace>
     <AssemblyName>OutSystems.ExternalLibraries.GoogleCloudStorage_Connector</AssemblyName>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <Description>Google Cloud Storage connector for OutSystems Developer Cloud.</Description>
     <!-- The test project lives under tests/; keep its sources out of the connector assembly. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
@@ -15,15 +15,15 @@
   <ItemGroup>
     <PackageReference Include="OutSystems.ExternalLibraries.SDK" Version="1.7.0" />
     <PackageReference Include="OutSystems.ExternalLibraries.SDK.FileStorage" Version="1.2.1" />
-    <PackageReference Include="Google.Cloud.Storage.V1" Version="5.0.0" />
-    <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
+    <PackageReference Include="Google.Cloud.Storage.V1" Version="5.1.0" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
     <!--
       Pin the transitive Google.* dependencies of Google.Cloud.Storage.V1 to their current
       releases. Without these, NuGet resolves them to Cloud.Storage.V1's minimums (Gax 4.13.1,
       Storage.v1 1.74.x), leaving the published package two versions behind on those assemblies.
     -->
-    <PackageReference Include="Google.Apis.Storage.v1" Version="1.77.0.4299" />
-    <PackageReference Include="Google.Api.Gax.Rest" Version="4.15.2" />
+    <PackageReference Include="Google.Apis.Storage.v1" Version="1.79.0.4338" />
+    <PackageReference Include="Google.Api.Gax.Rest" Version="4.16.2" />
   </ItemGroup>
 
   <ItemGroup>

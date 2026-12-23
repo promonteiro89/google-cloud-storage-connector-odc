@@ -4,6 +4,23 @@ All notable changes to the **Google Cloud Storage Connector for ODC** are docume
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - Unreleased
+
+Dependency update: the Google Cloud SDK packages move to their latest stable releases. No action, input, output or message changed, and apps need no changes.
+
+### Changed
+
+- **Google SDK packages:**
+  - `Google.Cloud.Storage.V1` 5.0.0 → **5.1.0**;
+  - `Google.Apis.Storage.v1` 1.77.0.4299 → **1.79.0.4338**;
+  - `Google.Api.Gax.Rest` and `Google.Api.Gax` 4.15.2 → **4.16.2**;
+  - `Google.Apis.Auth`, `Google.Apis` and `Google.Apis.Core` 1.78.0 → **1.80.0**.
+- **What the new SDK changes underneath:** Google's HTTP clients no longer follow redirects by default, a 3xx from Google's token endpoints fails fast, signed-token audiences are verified strictly, and resumable uploads validate Google's `Range` answers more strictly. The connector relied on none of the old behaviour: its identity provider client already refused redirects (since 1.7.0).
+
+### Tests
+
+- 444 tests pass (offline, emulator and federation), and the 2 live tests are skipped, the same as 2.1.0.
+
 ## [2.1.0] - 2026-11-19
 
 Parity with the O11 connector's 2.0.0: secure bucket defaults, create-only uploads with content headers, and a required `AuthenticationMethod`. **Breaking:** see **Migrating from 2.0.x**. It also contains all of 2.0.2 below, which was never released on its own.
@@ -403,6 +420,7 @@ New object-listing, folder-navigation, and signed-URL capabilities, plus more ac
 
 - **`Object_List` signature changed.** It gained required inputs (`MaxResults`, `PageToken`, `Delimiter`) and outputs (`NextPageToken`, `PrefixList`). Apps that consume `Object_List` in Service Studio must remap the action after upgrading. All other changes are backward-compatible — the new `ContentType` on `Object_GetSignedUrl` is optional.
 
+[2.1.1]: https://github.com/promonteiro89/google-cloud-storage-connector-odc/releases/tag/v2.1.1
 [2.1.0]: https://github.com/promonteiro89/google-cloud-storage-connector-odc/releases/tag/v2.1.0
 [2.0.1]: https://github.com/promonteiro89/google-cloud-storage-connector-odc/releases/tag/v2.0.1
 [2.0.0]: https://github.com/promonteiro89/google-cloud-storage-connector-odc/releases/tag/v2.0.0
